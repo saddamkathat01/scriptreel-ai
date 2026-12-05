@@ -356,33 +356,31 @@ def fetch_scene_visual(args):
 # --- 10. BUTTER-SMOOTH 60FPS SUB-PIXEL CLIP RENDERER (ZERO SHAKE) ---
 def render_effect_clip(args):
     idx, img_path, dur, motion_type, out_mp4, width, height = args
-    fps = 60
-    frames = int(dur * fps) + 15
+    fps = 30
+    frames = int(dur * fps) + 10
 
-    # Pure linear sub-pixel camera movements (zero jitter)
     motion_map = {
-        "zoom_in": f"z='1.0+0.10*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-        "zoom_out": f"z='1.10-0.10*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-        "pan_right": f"z='1.10':x='(iw-iw/zoom)*(on/{frames})':y='ih/2-(ih/zoom/2)'",
-        "pan_left": f"z='1.10':x='(iw-iw/zoom)*(1-on/{frames})':y='ih/2-(ih/zoom/2)'",
+        "zoom_in": f"z='1.0+0.08*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        "zoom_out": f"z='1.08-0.08*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        "pan_right": f"z='1.08':x='(iw-iw/zoom)*(on/{frames})':y='ih/2-(ih/zoom/2)'",
+        "pan_left": f"z='1.08':x='(iw-iw/zoom)*(1-on/{frames})':y='ih/2-(ih/zoom/2)'",
     }
     expr = motion_map.get(motion_type, motion_map["zoom_in"])
-    # 4x Lanczos upscaling eliminates FFmpeg integer-pixel rounding shake completely
-    up_w, up_h = width * 4, height * 4
+    # Cloud-safe 1.5x Lanczos scale (prevents 1GB RAM OOM crash on Streamlit Cloud)
+    up_w, up_h = int(width * 1.5), int(height * 1.5)
 
     vf = (
         f"scale={up_w}:{up_h}:flags=lanczos,"
         f"zoompan={expr}:d={frames}:s={width}x{height}:fps={fps},"
-        f"eq=contrast=1.08:saturation=1.15,vignette=PI/5"
+        f"eq=contrast=1.06:saturation=1.12,vignette=PI/5"
     )
     subprocess.run([
         FFMPEG_EXE, "-y", "-loop", "1", "-i", img_path,
-        "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-t", f"{dur:.3f}", "-pix_fmt", "yuv420p", out_mp4
+        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-threads", "2", "-t", f"{dur:.3f}", "-pix_fmt", "yuv420p", out_mp4
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     return out_mp4
 
-# --- 11. FULL PRODUCTION RENDER PIPELINE ---
 async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertical, cap_theme, use_stock, add_bar, bgm_bytes):
     tasks = [synthesize_scene_audio(s["text"], voice, rate, os.path.join(work_dir, f"a_{i}.mp3")) for i, s in enumerate(scenes)]
     tts_results = await asyncio.gather(*tasks)
@@ -407,7 +405,7 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
         img_paths = list(ex.map(fetch_scene_visual, img_tasks))
 
     clip_tasks = [(i, img_paths[i], durations[i], s["motion"], os.path.join(work_dir, f"clip_{i}.mp4"), width, height) for i, s in enumerate(scenes)]
-    with ThreadPoolExecutor(max_workers=3) as ex:
+    with ThreadPoolExecutor(max_workers=1) as ex:
         clips = list(ex.map(render_effect_clip, clip_tasks))
 
     merged_vid = os.path.join(work_dir, "merged.mp4")
