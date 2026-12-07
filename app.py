@@ -8,9 +8,10 @@ import random
 import asyncio
 import urllib.parse
 import subprocess
+import traceback
 from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor
-#this is a comment
+
 import requests
 import streamlit as st
 import edge_tts
@@ -34,7 +35,7 @@ FFMPEG_EXE = shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe()
 
 os.makedirs("workspaces", exist_ok=True)
 
-# --- 2. RESILIENT AI GENERATOR (AUTO-FALLBACK ACROSS MODELS) ---
+# --- 2. RESILIENT DUAL-ENGINE AI GENERATOR ---
 def call_ai_with_fallback(prompt):
     error_log = []
 
@@ -50,8 +51,7 @@ def call_ai_with_fallback(prompt):
                 error_log.append(f"[{model_name}] -> {type(e).__name__}: {str(e)[:100]}")
                 time.sleep(0.5)
 
-    # 2. Secondary Failover Engine: Groq (Meta Llama 3.3 70B - Ultra Fast)
-    # 2. Secondary Failover Engine: Groq (Auto-discovers active Llama/Qwen models)
+    # 2. Secondary Failover Engine: Groq
     if GROQ_API_KEY:
         headers = {
             "Authorization": f"Bearer {GROQ_API_KEY.strip()}",
@@ -86,6 +86,7 @@ def call_ai_with_fallback(prompt):
         raise RuntimeError("No API keys configured in .streamlit/secrets.toml")
     raise RuntimeError("\n".join(error_log))
 
+# --- 3. PAGE CONFIG & CLEAN SAAS STYLING ---
 st.set_page_config(page_title="ClipForge AI — Automated Video Studio", page_icon="🎬", layout="centered")
 
 st.markdown("""
@@ -99,7 +100,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.markdown('<p class="hero-title">🎬 ClipForge AI Studio</p>', unsafe_allow_html=True)
-st.markdown('<p class="hero-sub">Turn any script into a butter-smooth 60fps video with dynamic motion, transitions & synced captions.</p>', unsafe_allow_html=True)
+st.markdown('<p class="hero-sub">Turn any script into a smooth video with dynamic motion, transitions & synced captions.</p>', unsafe_allow_html=True)
 
 if ACCESS_CODE:
     user_code = st.text_input("🔐 Enter Beta Access Code", type="password")
@@ -120,7 +121,7 @@ def cleanup_old_workspaces(max_age_sec=1800):
 
 cleanup_old_workspaces()
 
-# --- 5. CREATOR UI ---
+# --- 5. CREATOR UI (WITH FORM SO NO CTRL+ENTER NEEDED) ---
 tab_script, tab_topic = st.tabs(["✍️ Paste Your Script (Recommended)", "✨ Generate Script from Topic"])
 
 with tab_topic:
@@ -140,47 +141,50 @@ with tab_topic:
                     draft = call_ai_with_fallback(p)
                     st.session_state["script_box"] = draft
                     st.success("Script drafted! Review or edit it below.")
-                except Exception:
+                except Exception as e:
                     st.error("AI servers are busy right now. Please try again in a few seconds or paste your script manually.")
 
 with tab_script:
-    st.caption("Paste your exact script below. Every sentence becomes a smooth 60fps animated scene.")
+    st.caption("Paste or type your script below, then click Generate Studio Video directly (no Ctrl+Enter needed).")
 
-script_text = st.text_area(
-    "📜 Final Video Script",
-    key="script_box",
-    height=150,
-    placeholder="Most people waste 3 hours every day without realizing it.\nHere are 3 hidden keyboard shortcuts that double your speed.\nFirst, press Control Shift T to reopen any accidentally closed browser tab..."
-)
+with st.form("video_studio_form", clear_on_submit=False):
+    script_text = st.text_area(
+        "📜 Final Video Script",
+        key="script_box",
+        height=150,
+        placeholder="Most people waste 3 hours every day without realizing it.\nHere are 3 hidden keyboard shortcuts that double your speed.\nFirst, press Control Shift T to reopen any accidentally closed browser tab..."
+    )
 
-c1, c2, c3 = st.columns(3)
-with c1:
-    aspect_choice = st.selectbox("Format", ["9:16 Shorts / Reels", "16:9 YouTube Widescreen"])
-with c2:
-    voice_choice = st.selectbox("Narrator Voice", [
-        "Indian English (Male)",
-        "Indian English (Female)",
-        "Hindi (Male)",
-        "Hindi (Female)",
-        "US Deep Narrator (Male)"
-    ])
-with c3:
-    caption_theme = st.selectbox("Caption Style", [
-        "Hormozi Active Pop (Yellow)",
-        "Clean White Box",
-        "Cyber Cyan Glow",
-        "No Captions"
-    ])
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        aspect_choice = st.selectbox("Format", ["9:16 Shorts / Reels", "16:9 YouTube Widescreen"])
+    with c2:
+        voice_choice = st.selectbox("Narrator Voice", [
+            "Indian English (Male)",
+            "Indian English (Female)",
+            "Hindi (Male)",
+            "Hindi (Female)",
+            "US Deep Narrator (Male)"
+        ])
+    with c3:
+        caption_theme = st.selectbox("Caption Style", [
+            "Hormozi Active Pop (Yellow)",
+            "Clean White Box",
+            "Cyber Cyan Glow",
+            "No Captions"
+        ])
 
-with st.expander("🎨 Optional Visual & Audio Customization"):
-    ec1, ec2, ec3 = st.columns(3)
-    with ec1:
-        visual_source = st.selectbox("Visual Style", ["Auto HD Stock + Motion", "Sleek Dark Studio Motion"])
-    with ec2:
-        pace_choice = st.selectbox("Voice Pacing", ["Normal", "Energetic (+8%)", "Fast (+15%)"])
-    with ec3:
-        show_progress_bar = st.checkbox("Show Retention Progress Bar", value=True)
-    uploaded_bgm = st.file_uploader("Upload Background Music (MP3, optional)", type=["mp3"])
+    with st.expander("🎨 Optional Visual & Audio Customization"):
+        ec1, ec2, ec3 = st.columns(3)
+        with ec1:
+            visual_source = st.selectbox("Visual Style", ["Auto HD Stock + Motion", "Sleek Dark Studio Motion"])
+        with ec2:
+            pace_choice = st.selectbox("Voice Pacing", ["Normal", "Energetic (+8%)", "Fast (+15%)"])
+        with ec3:
+            show_progress_bar = st.checkbox("Show Retention Progress Bar", value=True)
+        uploaded_bgm = st.file_uploader("Upload Background Music (MP3, optional)", type=["mp3"])
+
+    submitted = st.form_submit_button("🚀 Generate Studio Video", type="primary", use_container_width=True)
 
 VOICE_MAP = {
     "Indian English (Male)": "en-IN-PrabhatNeural",
@@ -193,11 +197,13 @@ RATE_MAP = {"Normal": "+0%", "Energetic (+8%)": "+8%", "Fast (+15%)": "+15%"}
 
 # --- 6. SCRIPT-TO-STORYBOARD ANALYZER ---
 def analyze_script_to_scenes(raw_script):
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?।])\s+|\n+', raw_script.strip()) if len(s.strip()) > 3]
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?।])\s+|\n+', raw_script.strip()) if len(s.strip()) > 2]
+    if not sentences and raw_script.strip():
+        sentences = [raw_script.strip()]
     if not sentences:
         return []
 
-    if GEMINI_API_KEY:
+    if GEMINI_API_KEY or GROQ_API_KEY:
         try:
             prompt = f"""
             Analyze these exact script sentences and assign a visual search keyword and smooth camera motion to each.
@@ -353,7 +359,7 @@ def fetch_scene_visual(args):
     img.save(img_path, quality=92)
     return img_path
 
-# --- 10. BUTTER-SMOOTH 60FPS SUB-PIXEL CLIP RENDERER (ZERO SHAKE) ---
+# --- 10. CLOUD-SAFE SMOOTH CLIP RENDERER ---
 def render_effect_clip(args):
     idx, img_path, dur, motion_type, out_mp4, width, height = args
     fps = 30
@@ -366,7 +372,6 @@ def render_effect_clip(args):
         "pan_left": f"z='1.08':x='(iw-iw/zoom)*(1-on/{frames})':y='ih/2-(ih/zoom/2)'",
     }
     expr = motion_map.get(motion_type, motion_map["zoom_in"])
-    # Cloud-safe 1.5x Lanczos scale (prevents 1GB RAM OOM crash on Streamlit Cloud)
     up_w, up_h = int(width * 1.5), int(height * 1.5)
 
     vf = (
@@ -378,9 +383,10 @@ def render_effect_clip(args):
         FFMPEG_EXE, "-y", "-loop", "1", "-i", img_path,
         "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
         "-threads", "2", "-t", f"{dur:.3f}", "-pix_fmt", "yuv420p", out_mp4
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    ], capture_output=True, check=True)
     return out_mp4
 
+# --- 11. FULL PRODUCTION RENDER PIPELINE ---
 async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertical, cap_theme, use_stock, add_bar, bgm_bytes):
     tasks = [synthesize_scene_audio(s["text"], voice, rate, os.path.join(work_dir, f"a_{i}.mp3")) for i, s in enumerate(scenes)]
     tts_results = await asyncio.gather(*tasks)
@@ -401,7 +407,7 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
         offset_ms += int(dur * 1000)
 
     img_tasks = [(i, s["search_term"], width, height, os.path.join(work_dir, f"img_{i}.jpg"), use_stock) for i, s in enumerate(scenes)]
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=2) as ex:
         img_paths = list(ex.map(fetch_scene_visual, img_tasks))
 
     clip_tasks = [(i, img_paths[i], durations[i], s["motion"], os.path.join(work_dir, f"clip_{i}.mp4"), width, height) for i, s in enumerate(scenes)]
@@ -426,8 +432,9 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
             cur_off += durations[idx] - td
         subprocess.run([
             FFMPEG_EXE, "-y", *inputs, "-filter_complex", ";".join(f_parts),
-            "-map", "[vout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", merged_vid
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-threads", "2", "-pix_fmt", "yuv420p", merged_vid
+        ], capture_output=True, check=True)
 
     alist_path = os.path.join(work_dir, "alist.txt")
     with open(alist_path, "w") as f:
@@ -437,7 +444,7 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
     subprocess.run([
         FFMPEG_EXE, "-y", "-f", "concat", "-safe", "0", "-i", alist_path,
         "-af", "apad=pad_dur=0.2,loudnorm", voice_mp3
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    ], capture_output=True, check=True)
 
     final_mp4 = os.path.join(work_dir, "ClipForge_Final.mp4")
     total_dur = max(sum(durations) - td * (len(clips) - 1), 1.0)
@@ -461,24 +468,25 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
         subprocess.run([
             FFMPEG_EXE, "-y", "-i", merged_vid, "-i", voice_mp3, "-stream_loop", "-1", "-i", bgm_path,
             "-filter_complex", f"[0:v]{vf_str}[v];[2:a]volume=0.10[bg];[1:a][bg]amix=inputs=2:duration=first[a]",
-            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
+        ], capture_output=True, check=True)
     else:
         subprocess.run([
             FFMPEG_EXE, "-y", "-i", merged_vid, "-i", voice_mp3,
             "-vf", vf_str, "-map", "0:v", "-map", "1:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
+        ], capture_output=True, check=True)
 
     with open(final_mp4, "rb") as f:
         return f.read()
 
 # --- 12. RENDER TRIGGER ---
-if st.button("🚀 Generate Studio Video", type="primary", use_container_width=True):
-    if not script_text.strip():
-        st.warning("Please enter or generate a script first.")
+if submitted:
+    clean_script = script_text.strip()
+    if len(clean_script) < 10:
+        st.warning("Please enter at least one complete sentence (10+ characters) before generating.")
         st.stop()
 
     if time.time() - st.session_state.last_render_ts < 10:
@@ -497,13 +505,16 @@ if st.button("🚀 Generate Studio Video", type="primary", use_container_width=T
     os.makedirs(session_dir, exist_ok=True)
 
     try:
-        with st.status("🎬 Producing your 60fps video...", expanded=True) as status:
+        with st.status("🎬 Producing your video...", expanded=True) as status:
             st.write("1/3 • Analyzing script & building scene storyboard...")
-            scenes = analyze_script_to_scenes(script_text)
+            scenes = analyze_script_to_scenes(clean_script)
+            if not scenes:
+                st.warning("Could not detect valid sentences in your script. Please write full sentences.")
+                st.stop()
             if len(scenes) > 12:
                 scenes = scenes[:12]
 
-            st.write(f"2/3 • Synthesizing neural voiceover & rendering {len(scenes)} smooth 60fps scenes...")
+            st.write(f"2/3 • Synthesizing neural voiceover & rendering {len(scenes)} smooth scenes...")
             video_bytes = asyncio.run(produce_video(
                 session_dir, scenes, voice_id, rate_str, width, height,
                 is_vertical, caption_theme, use_stock, show_progress_bar, bgm_data
@@ -518,7 +529,11 @@ if st.button("🚀 Generate Studio Video", type="primary", use_container_width=T
             mime="video/mp4",
             use_container_width=True
         )
-    except Exception:
-        st.error("Something went wrong while rendering your video. Please shorten your script slightly and try again.")
+    except subprocess.CalledProcessError as e:
+        st.error(f"FFmpeg Command Failed (Exit Code {e.returncode}):")
+        st.code(e.stderr.decode("utf-8", errors="ignore") if e.stderr else str(e), language="text")
+    except Exception as e:
+        st.error(f"Exact Python Error ({type(e).__name__}): {e}")
+        st.code(traceback.format_exc(), language="text")
     finally:
         shutil.rmtree(session_dir, ignore_errors=True)
