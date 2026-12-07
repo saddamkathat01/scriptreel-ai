@@ -235,18 +235,34 @@ def analyze_script_to_scenes(raw_script):
     return scenes
 
 # --- 7. TTS + EXACT WORD TIMESTAMPS ---
+from gtts import gTTS
+
+# --- 7. RESILIENT TTS + WORD TIMESTAMPS (EDGE-TTS WITH RETRY + GTTS FALLBACK) ---
 async def synthesize_scene_audio(text, voice, rate, out_mp3):
-    comm = edge_tts.Communicate(text, voice, rate=rate)
-    words = []
-    with open(out_mp3, "wb") as f:
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                st_ms = chunk["offset"] // 10000
-                dur_ms = chunk["duration"] // 10000
-                words.append({"word": chunk["text"], "start": st_ms, "end": st_ms + max(dur_ms, 160)})
-    return words
+    # 1. Try Edge-TTS up to 2 times (gives exact WordBoundary timestamps)
+    for attempt in range(2):
+        try:
+            comm = edge_tts.Communicate(text, voice, rate=rate)
+            words = []
+            with open(out_mp3, "wb") as f:
+                async for chunk in comm.stream():
+                    if chunk["type"] == "audio":
+                        f.write(chunk["data"])
+                    elif chunk["type"] == "WordBoundary":
+                        st_ms = chunk["offset"] // 10000
+                        dur_ms = chunk["duration"] // 10000
+                        words.append({"word": chunk["text"], "start": st_ms, "end": st_ms + max(dur_ms, 160)})
+            if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
+                return words
+        except Exception:
+            await asyncio.sleep(1.0)
+
+    # 2. Automatic Fallback: gTTS (Never blocked by datacenter IPs)
+    lang_code = "hi" if voice.startswith("hi-") else "en"
+    tld_code = "co.in" if "-IN" in voice else "com"
+    tts = gTTS(text=text, lang=lang_code, tld=tld_code, slow=False)
+    tts.save(out_mp3)
+    return []  # Empty list triggers automatic proportional word-timing sync in produce_video
 
 # --- 8. KARAOKE ACTIVE-WORD .ASS SUBTITLES ---
 def build_pro_ass_captions(all_words, ass_path, width, height, theme, is_vertical):
@@ -388,8 +404,11 @@ def render_effect_clip(args):
 
 # --- 11. FULL PRODUCTION RENDER PIPELINE ---
 async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertical, cap_theme, use_stock, add_bar, bgm_bytes):
-    tasks = [synthesize_scene_audio(s["text"], voice, rate, os.path.join(work_dir, f"a_{i}.mp3")) for i, s in enumerate(scenes)]
-    tts_results = await asyncio.gather(*tasks)
+    tts_results = []
+    for i, s in enumerate(scenes):
+        res_words = await synthesize_scene_audio(s["text"], voice, rate, os.path.join(work_dir, f"a_{i}.mp3"))
+        tts_results.append(res_words)
+        await asyncio.sleep(0.25)
 
     durations, all_words, offset_ms = [], [], 0
     for i, s in enumerate(scenes):
@@ -481,7 +500,7 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
             "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
         ], capture_output=True, check=True)
-        
+
     with open(final_mp4, "rb") as f:
         return f.read()
 
