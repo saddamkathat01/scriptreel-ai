@@ -456,10 +456,12 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
         esc_ass = os.path.abspath(ass_file).replace("\\", "/").replace(":", "\\:")
         vf_chain.append(f"ass='{esc_ass}'")
 
-    if add_bar:
-        vf_chain.append(f"drawbox=x=0:y=0:w='iw*(t/{total_dur:.2f})':h=10:color=#FACC15@0.9:t=fill")
-
     vf_str = ",".join(vf_chain) if vf_chain else "null"
+
+    if add_bar:
+        bar_filter = f"color=c=#FACC15@0.9:s={width}x10[bar];[v_base][bar]overlay=x='-w+(w*(t/{total_dur:.2f}))':y=0:shortest=1[v]"
+    else:
+        bar_filter = "[v_base]null[v]"
 
     if bgm_bytes:
         bgm_path = os.path.join(work_dir, "bgm.mp3")
@@ -467,18 +469,19 @@ async def produce_video(work_dir, scenes, voice, rate, width, height, is_vertica
             f.write(bgm_bytes)
         subprocess.run([
             FFMPEG_EXE, "-y", "-i", merged_vid, "-i", voice_mp3, "-stream_loop", "-1", "-i", bgm_path,
-            "-filter_complex", f"[0:v]{vf_str}[v];[2:a]volume=0.10[bg];[1:a][bg]amix=inputs=2:duration=first[a]",
+            "-filter_complex", f"[0:v]{vf_str}[v_base];{bar_filter};[2:a]volume=0.10[bg];[1:a][bg]amix=inputs=2:duration=first[a]",
             "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
             "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
         ], capture_output=True, check=True)
     else:
         subprocess.run([
             FFMPEG_EXE, "-y", "-i", merged_vid, "-i", voice_mp3,
-            "-vf", vf_str, "-map", "0:v", "-map", "1:a",
+            "-filter_complex", f"[0:v]{vf_str}[v_base];{bar_filter}",
+            "-map", "[v]", "-map", "1:a",
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
             "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", final_mp4
         ], capture_output=True, check=True)
-
+        
     with open(final_mp4, "rb") as f:
         return f.read()
 
